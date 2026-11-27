@@ -24,8 +24,7 @@ try {
             @{
                 DisplayName    = $permission.DisplayName
                 Identification = @{
-                    Reference   = $permission.Identification
-                    DisplayName = $permission.DisplayName
+                    Reference = "$($permission.Identification.Reference)"
                 }
             }
         )

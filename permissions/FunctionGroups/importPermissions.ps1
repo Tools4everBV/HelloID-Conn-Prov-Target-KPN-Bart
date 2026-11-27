@@ -82,8 +82,7 @@ try {
             Write-Output @{
                 AccountReferences   = $accountReferences
                 PermissionReference = @{
-                    Reference   = @{ Reference = $resource.ObjectGuid }
-                    DisplayName = $displayName
+                    Reference = "$($resource.ObjectGuid)"
                 }
                 Description         = $description
                 DisplayName         = $displayName

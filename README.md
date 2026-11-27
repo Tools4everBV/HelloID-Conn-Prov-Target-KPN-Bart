@@ -189,7 +189,9 @@ The easiest way to do this is by using PowerShell from the directory in which th
 
 Map only one of `ExtensionData.Persona` or `ExtensionData.UserType` when specifying the account type. If Persona is mapped, the UserType conversion is skipped. Persona names must match the name configured in BART. Verify the values in BART before enabling provisioning.
 
-`ExtensionData.UserType` is not part of the default field mapping. `ExtensionData.Werkplekprofiel` is optional and not part of the default field mapping either; when it is mapped, `update.ps1` sets the desktop list of the account to that value on every update.
+`ExtensionData.UserType` is not part of the default field mapping. `ExtensionData.Werkplekprofiel` is in the default field mapping as an Update placeholder (mapping mode `None`). When it is mapped, `update.ps1` checks the value against the BART desktop list (`Get-KPNBartDesktop`); an unknown value is skipped with an audit message, a known value replaces the desktop list of the account (`Set-KPNBartUserDesktop`). BART has no query for the current desktop of a user, so the value is sent on every update; this does not change anything in BART when the value is unchanged.
+
+The permission reference of Groups and FunctionGroups is `@{ Reference = '<ObjectGuid>' }`. Grant and revoke check whether the account still exists: a grant for a missing account fails, a revoke for a missing account is skipped and reported as successful.
 
 `Department` must already exist in BART. If a mapped department is unknown, the update action skips that attribute and writes an audit message; create the department in BART and run the update again.
 

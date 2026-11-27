@@ -140,8 +140,19 @@ try {
             Write-Information "Account property(s) required to update: $($propertiesChanged.Name -join ', ')"
         }
 
+        # shortcut: BART has no per-user desktop query, so the current desktop cannot be compared; SetDesktopsCommand replaces the list, so a repeat is a no-op in BART. Upgrade when BART offers a per-user desktop query.
         if ($null -ne $werkplekprofielProperty -and -not [string]::IsNullOrWhiteSpace([string]$werkplekprofielProperty.Value)) {
-            $actionList.Add('UpdateWerkplekprofiel')
+            $desiredDesktop = [string]$werkplekprofielProperty.Value
+            $bartDesktops = @(foreach ($item in @(Get-KPNBartDesktop -ErrorAction Stop)) {
+                    if ($item -is [string]) { $item }
+                    elseif ($null -ne $item.Name) { [string]$item.Name }
+                    elseif ($null -ne $item) { [string]$item }
+                })
+            if ($desiredDesktop -in $bartDesktops) {
+                $actionList.Add('UpdateWerkplekprofiel')
+            } else {
+                Write-AuditLog "Werkplekprofiel [$desiredDesktop] does not exist in BART and was not updated. Available desktops: [$($bartDesktops -join ', ')]"
+            }
         }
 
         if (($actionContext.References.Account.accountCorrelated) -and ($actionContext.Data.ChangePasswordAtLogon)) {
@@ -248,8 +259,8 @@ try {
             }
         }
 
-        # Compare for email
-        if ($correlatedAccount.mail -ne $actionContext.Data.ExtensionData.Mail) {
+        # Compare for email; only when ExtensionData.Mail is mapped for Update (Create-only by default)
+        if (-not [string]::IsNullOrEmpty($actionContext.Data.ExtensionData.Mail) -and $storedAccountFields.mail -ne $actionContext.Data.ExtensionData.Mail) {
             $actionList.Add('AddEmailAliases')
 
             if ($actionContext.Data.ExtensionData.ExchangeWhenSettingMailAttribute -eq $false) {
@@ -324,19 +335,12 @@ try {
 
                     'UpdateWerkplekprofiel' {
                         Write-Information "Updating Werkplekprofiel of KPN-BART account with accountReference: [$($actionContext.References.Account)]"
-                        $desktopQuery = [KPNBartConnectedServices.QueryService.DesktopQuery]::new()
-                        $availableDesktops = & $bartModule { param($query) $script:QueryService.Execute($query) } $desktopQuery
-                        Write-Information "Available KPN-BART desktops: $(ConvertTo-Json -InputObject @($availableDesktops) -Depth 10 -Compress)"
-
                         $commandObjectIdentity = [KPNBartConnectedServices.CommandService.ObjectIdentity]::new()
                         $commandObjectIdentity.IdentityType = 'GUID'
                         $commandObjectIdentity.Value = $actionContext.References.Account.Id
 
-                        $setDesktopsCommand = [KPNBartConnectedServices.CommandService.SetDesktopsCommand]::new()
-                        $setDesktopsCommand.ObjectIdentity = $commandObjectIdentity
-                        $setDesktopsCommand.Desktops = [string[]]@([string]$werkplekprofielProperty.Value)
-                        $null = & $bartModule { param($command) $script:CommandService.Execute($command) } $setDesktopsCommand
-                        Write-AuditLog "Werkplekprofiel update command was sent to BART with value [$($werkplekprofielProperty.Value)]"
+                        $null = Set-KPNBartUserDesktop -Identity $commandObjectIdentity -Desktop ([string[]]@($desiredDesktop)) -ErrorAction Stop
+                        Write-AuditLog "Werkplekprofiel [$desiredDesktop] was set"
                         break
                     }
 

@@ -2,7 +2,10 @@
 
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com), and this project adheres to [Semantic Versioning](https://semver.org).
 
-## [1.1.0] - 2026-10-04
+## [2.0.0] - 2026-10-04
+
+> [!IMPORTANT]
+> Breaking: the permission reference of Groups and FunctionGroups changed to `@{ Reference = '<ObjectGuid>' }`. Existing entitlements still have the old reference; run the permission import after upgrading, or HelloID will revoke and re-grant them.
 
 ### Added
 
@@ -14,7 +17,8 @@ All notable changes to this project will be documented in this file. The format 
 - `update.ps1`: create-only fields `SamAccountName`, `UserPrincipalName` and `ExtensionData.Mail` are re-added to account data so they remain visible after an update.
 - `uniquenessCheck.ps1`: uniqueness check for `SamAccountName`, `UserPrincipalName`, `CommonName` and `Mail` against the existing BART accounts.
 - `KPNBart/public/userActions/Get-BartUserByIdentityType.ps1` (with documentation): helper used by `create.ps1` to retrieve an account by identity type and value.
-- `update.ps1`: optional `ExtensionData.Werkplekprofiel`; when mapped, the desktop list of the account is set with `SetDesktopsCommand`. It is not part of the default `fieldMapping.json`.
+- `update.ps1`: optional `ExtensionData.Werkplekprofiel`; when mapped, the value is checked against the BART desktop list and the desktop list of the account is replaced. `fieldMapping.json` has it as an Update placeholder (mapping mode `None`).
+- `KPNBart/public/desktopActions/Get-KPNBartDesktop.ps1` and `KPNBart/public/userActions/Set-KPNBartUserDesktop.ps1` (with documentation): retrieve the BART desktops and set the desktops of a user.
 - `fieldMapping.json`: `GivenName` and `SN` (Update), `Mail` (Create) and `Pager` (Create, Enable).
 - `.github/workflows/createRelease.yaml` and `.github/workflows/verifyChangelog.yaml`: standard workflow callers.
 
@@ -26,8 +30,9 @@ All notable changes to this project will be documented in this file. The format 
 - `create.ps1`: stricter correlation. The action stops on an invalid correlation configuration, an unexpected or ambiguous response from BART, or an account without a valid `ObjectGUID`, and the account data that is returned excludes `Password` and `ExtensionData`.
 - `update.ps1`: the manager reference is read from `References.ManagerAccount.Id` (a plain value is still accepted) and must be a valid GUID; `References.ManagerAccount` is no longer written to the output references.
 - `fieldMapping.json`: reworked. `FirstName` and `LastName` are mapped for Create only; `UserPrincipalName`, `SamAccountName`, `Mail` and `ExtensionData.Mail` are Create-only and stored in the account data (`Update` mapping `None`); `ExtensionData.ExchangeWhenSettingMailAttribute` is Create-only; `DisplayName` and `EmployeeId` are stored in the account data; `MiddleName` uses a complex mapping. Review and re-import the mapping before upgrading an existing implementation.
-- `permissions/FunctionGroups/grantPermission.ps1` and `permissions/FunctionGroups/revokePermission.ps1`: the resource id is read from `References.Permission.Reference.Reference` (validated as a GUID) and the account from `References.Account.Id`; the account lookup and the "not found" branch were removed.
-- `KPNBart/public/emailActions/Get-KPNBartEmailAlias.ps1`: **breaking for callers of this module function** - `-Identity` is now a query-service `ObjectIdentity` instead of a string. The connector scripts do not call this function.
+- **Breaking** - `permissions/groups` and `permissions/FunctionGroups` (`permissions.ps1`, `importPermissions.ps1`, `grantPermission.ps1`, `revokePermission.ps1`): the permission reference is `@{ Reference = '<ObjectGuid>' }` (V2 template) instead of a nested hashtable with `DisplayName`. Grant and revoke read `References.Permission.Reference` and validate it as a GUID.
+- `permissions/groups` and `permissions/FunctionGroups` grant and revoke: the account is looked up with `Get-BartUserByIdentityType`. A grant for a missing account fails; a revoke for a missing account is skipped and reported as successful.
+- `update.ps1`: mail actions only run when `ExtensionData.Mail` is mapped for Update, and compare with the current `mail` value in BART.
 
 ### Fixed
 
@@ -35,6 +40,9 @@ All notable changes to this project will be documented in this file. The format 
 - `update.ps1`: error messages within actions were empty because an undefined variable was used.
 - `create.ps1`: the correlation filter compared with an undefined variable (`$attribute`), so correlation never matched, and the script called `Get-BartUserByIdentityType`, which did not exist in the module.
 - `KPNBart/public/userActions/New-KPNBartUser.ps1`: `DisplayName` was not sent to BART.
+- `KPNBart/public/emailActions/Get-KPNBartEmailAlias.ps1`: `-Identity` is now a query-service `ObjectIdentity`. The old `[String]` parameter could not be assigned to `EmailAliasQuery.ObjectIdentity`, so the function never worked. The connector scripts do not call it.
+- `permissions/groups/grantPermission.ps1` and `revokePermission.ps1`: the resource id was sent as the text of a hashtable instead of the GUID.
+- `fieldMapping.json`: a customer domain in the mail and UPN mappings was replaced by `domain.local`.
 
 ### Removed
 

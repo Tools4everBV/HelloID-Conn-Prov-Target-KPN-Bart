@@ -18,8 +18,14 @@ try {
     Initialize-KPNBartServiceClients -Username $actionContext.Configuration.UserName -Password $actionContext.Configuration.password -BaseUrl $actionContext.Configuration.BaseUrl
 
     Write-Information "Verifying if a KPN-BART account for [$($personContext.Person.DisplayName)] exists"
-    $action = 'RevokePermission'
-    $dryRunMessage = "Revoke KPN-BART permission: [$($actionContext.References.Permission.DisplayName)] will be executed during enforcement"
+    $correlatedAccount = Get-BartUserByIdentityType -attribute 'Guid' -value $actionContext.References.Account.Id
+    if ($correlatedAccount) {
+        $action = 'RevokePermission'
+        $dryRunMessage = "Revoke KPN-BART permission: [$($actionContext.References.Permission.DisplayName)] will be executed during enforcement"
+    } else {
+        $action = 'NotFound'
+        $dryRunMessage = "KPN-BART account: [$($actionContext.References.Account.Id)] for person: [$($personContext.Person.DisplayName)] could not be found, possibly indicating that it could be deleted, or the account is not correlated. Revoke is skipped"
+    }
 
     # Add a message and the result of each of the validations showing what will happen during enforcement
     if ($actionContext.DryRun -eq $true) {
@@ -31,7 +37,7 @@ try {
         switch ($action) {
             'RevokePermission' {
                 $resourceGuid = [guid]::Empty
-                if (-not [guid]::TryParse([string]$actionContext.References.Permission.Reference.Reference, [ref]$resourceGuid)) {
+                if (-not [guid]::TryParse([string]$actionContext.References.Permission.Reference, [ref]$resourceGuid)) {
                     throw 'The function group permission reference does not contain a valid GUID.'
                 }
                 Write-Information "Revoking KPN-BART permission: [$($actionContext.References.Permission.DisplayName)] - [$resourceGuid]"
@@ -52,8 +58,17 @@ try {
                         Message = "Revoke permission [$($actionContext.References.Permission.DisplayName)] was successful"
                         IsError = $false
                     })
+                break
             }
 
+            'NotFound' {
+                $outputContext.Success = $true
+                $outputContext.AuditLogs.Add([PSCustomObject]@{
+                        Message = $dryRunMessage
+                        IsError = $false
+                    })
+                break
+            }
         }
     }
 } catch {
