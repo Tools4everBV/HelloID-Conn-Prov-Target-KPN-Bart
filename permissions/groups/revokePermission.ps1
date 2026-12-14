@@ -18,18 +18,13 @@ try {
     Initialize-KPNBartServiceClients -Username $actionContext.Configuration.UserName -Password $actionContext.Configuration.password -BaseUrl $actionContext.Configuration.BaseUrl
 
     Write-Information "Verifying if a KPN-BART account for [$($personContext.Person.DisplayName)] exists"
-    $queryObjectIdentity = [KPNBartConnectedServices.QueryService.ObjectIdentity]::new()
-    $queryObjectIdentity.IdentityType = 'Guid'
-    $queryObjectIdentity.Value = $actionContext.References.Account.id
-    $correlatedAccount = Get-KPNBartUser -Identity $queryObjectIdentity -Attributes  ([string[]]($actionContext.Data.PSObject.Properties.name))
-
-    if ($null -ne $correlatedAccount) {
+    $correlatedAccount = Get-BartUserByIdentityType -attribute 'Guid' -value $actionContext.References.Account.Id
+    if ($correlatedAccount) {
         $action = 'RevokePermission'
         $dryRunMessage = "Revoke KPN-BART permission: [$($actionContext.References.Permission.DisplayName)] will be executed during enforcement"
-    }
-    else {
+    } else {
         $action = 'NotFound'
-        $dryRunMessage = "KPN-BART account: [$($actionContext.References.Account.id)] for person: [$($personContext.Person.DisplayName)] could not be found, possibly indicating that it could be deleted, or the account is not correlated"
+        $dryRunMessage = "KPN-BART account: [$($actionContext.References.Account.Id)] for person: [$($personContext.Person.DisplayName)] could not be found, possibly indicating that it could be deleted, or the account is not correlated. Revoke is skipped"
     }
 
     # Add a message and the result of each of the validations showing what will happen during enforcement
@@ -41,17 +36,19 @@ try {
     if (-not($actionContext.DryRun -eq $true)) {
         switch ($action) {
             'RevokePermission' {
-                Write-Information "Revoking KPN-BART permission: [$($actionContext.References.Permission.DisplayName)] - [$($actionContext.References.Permission.Reference)]"
+                $resourceGuid = [guid]::Empty
+                if (-not [guid]::TryParse([string]$actionContext.References.Permission.Reference, [ref]$resourceGuid)) {
+                    throw 'The group permission reference does not contain a valid GUID.'
+                }
+                Write-Information "Revoking KPN-BART permission: [$($actionContext.References.Permission.DisplayName)] - [$resourceGuid]"
 
                 $userIdentity = [KPNBartConnectedServices.CommandService.ObjectIdentity]::new()
-                if (![string]::IsNullOrEmpty($correlatedAccount.ObjectGUID)) {
-                    $userIdentity.IdentityType = 'guid'
-                    $userIdentity.Value = $correlatedAccount.ObjectGUID
-                }
-
+                $userIdentity.IdentityType = 'GUID'
+                $userIdentity.Value = $actionContext.References.Account.id
+            
                 $resourceIdentity = [KPNBartConnectedServices.CommandService.ObjectIdentity]::new()
                 $resourceIdentity.IdentityType = 'guid'
-                $resourceIdentity.Value = "$($actionContext.References.Permission.Reference)"
+                $resourceIdentity.Value = $resourceGuid.ToString()
                 $ResourceAuthorization = [KPNBartConnectedServices.CommandService.ResourceAuthorizationEnum]::Access
 
                 Set-KPNBartResourceAccess -ResourceAuthorization $ResourceAuthorization -Identity $userIdentity -Add $false -ResourceIdentity $resourceIdentity
@@ -61,12 +58,13 @@ try {
                         Message = "Revoke permission [$($actionContext.References.Permission.DisplayName)] was successful"
                         IsError = $false
                     })
+                break
             }
 
             'NotFound' {
                 $outputContext.Success = $true
                 $outputContext.AuditLogs.Add([PSCustomObject]@{
-                        Message = "KPN-BART account: [$($actionContext.References.Account)] for person: [$($personContext.Person.DisplayName)] could not be found, possibly indicating that it could be deleted, or the account is not correlated"
+                        Message = $dryRunMessage
                         IsError = $false
                     })
                 break
